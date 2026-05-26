@@ -418,6 +418,16 @@ void TwoWire::begin(void) {
 
 }
 
+void TwoWire::begin(int sda, int scl) {
+  (void)sda;
+  (void)scl;
+  begin();
+}
+
+void TwoWire::begin(uint8_t sda, uint8_t scl) {
+  begin((int)sda, (int)scl);
+}
+
 uint8_t TwoWire::requestFrom(uint8_t address, uint8_t quantity) {
   // clamp to buffer length
   if (quantity > BUFFER_LENGTH)

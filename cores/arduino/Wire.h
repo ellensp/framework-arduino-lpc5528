@@ -67,6 +67,8 @@ class TwoWire {
   public:
     TwoWire();
     void begin();
+    void begin(int sda, int scl);
+    void begin(uint8_t sda, uint8_t scl);
     void beginTransmission(uint8_t);
     void beginTransmission(int);
     uint8_t endTransmission(void);
