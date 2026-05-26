@@ -343,7 +343,7 @@ void SPIClass::end() {
 
 void SPIClass::endTransaction() {}
 
-void SPIClass::beginTransaction(class SPISettings&cfg) {
+void SPIClass::beginTransaction(const class SPISettings&cfg) {
   setBitOrder(cfg.bitOrder);
   setDataMode(cfg.dataMode);
   setDataSize(cfg.dataSize);

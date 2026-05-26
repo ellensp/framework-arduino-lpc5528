@@ -73,6 +73,10 @@ class SPISettings {
         SPISettings(uint32_t clock,spi_shift_direction_t MsbOrLsbFirst,spi_dataMode_t SPIMode) {
             init_AlwaysInline(clock,MsbOrLsbFirst,SPIMode,kSPI_Data8Bits,false);
         }
+        // Arduino-compatible overload: uint8_t bitOrder (MSBFIRST=1 -> kSPI_MsbFirst, LSBFIRST=0 -> kSPI_LsbFirst)
+        SPISettings(uint32_t clock, uint8_t bitOrder, spi_dataMode_t SPIMode) {
+            init_AlwaysInline(clock, bitOrder == 1 ? kSPI_MsbFirst : kSPI_LsbFirst, SPIMode, kSPI_Data8Bits, false);
+        }
         SPISettings(void) {
             init_AlwaysInline(10000000,kSPI_MsbFirst,SPI_MODE0,kSPI_Data8Bits,false);
         }
@@ -106,7 +110,7 @@ class SPIClass {
 
         void begin(void);
         void end(void);
-        void beginTransaction(class SPISettings&);
+        void beginTransaction(const class SPISettings&);
         void endTransaction();
         void setModule(uint8_t device);
 
@@ -153,6 +157,7 @@ extern class SPIClass HS_SPI;
 // extern class SPIClass SPI_flash;
 extern class SPIClass SPI_wifi;
 // extern class SPIClass TMC_SPI;
+extern class SPIClass SPI;
 extern bool DMA_inc;
 
 #endif
