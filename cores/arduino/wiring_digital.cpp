@@ -46,6 +46,8 @@ void pinMode(uint32_t pin, uint32_t mode) {
         0,
     };
 
+	/* IOCON: FUNC[3:0]=0 (GPIO), MODE[5:4] 0=inactive 1=pull-down 2=pull-up,
+	 * DIGIMODE bit 8, OD bit 9. (UM11126 15.5.1 Table 316) */
 	switch(mode){
 		case INPUT:
 		{
@@ -62,6 +64,17 @@ void pinMode(uint32_t pin, uint32_t mode) {
 		{
 			modefunc = 0x120; //  pull-up
 			pin_config.pinDirection = kGPIO_DigitalInput;
+		}
+		break;
+		case INPUT_PULLDOWN:
+		{
+			modefunc = 0x110; //  pull-down
+			pin_config.pinDirection = kGPIO_DigitalInput;
+		}
+		break;
+		case OUTPUT_OPEN_DRAIN:
+		{
+			modefunc = 0x300; //  open-drain output, no pull-down or pull-up
 		}
 		break;
 		default:
