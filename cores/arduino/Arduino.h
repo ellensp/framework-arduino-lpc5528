@@ -36,16 +36,22 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "pinmapping.h"
 #include "wiring_digital.h"
 #include "wiring_time.h"
-#include "CDCSerial.h"
-#include "HardwareSerial.h"
-#include "masstorage1.h"
-#include "Wire.h"
-#include "SPI.h"
 #include "adc.h"
 #include "pwm.h"
 #include "timers.h"
 #include <binary.h>
-#include <const_functions.h>
+
+/* C++-only headers. Arduino.h has to stay includable from C - U8glib and other
+ * libraries compile .c sources that include it. */
+#ifdef __cplusplus
+  #include "CDCSerial.h"
+  #include "HardwareSerial.h"
+  #include "masstorage1.h"
+  #include "Wire.h"
+  #include "SPI.h"
+  #include "WMath.h"        // map(), random(), randomSeed(), makeWord()
+  #include <const_functions.h>
+#endif
 // #include "I2SOut.h"
 
 
