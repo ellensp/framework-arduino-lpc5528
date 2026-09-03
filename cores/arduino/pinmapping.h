@@ -151,8 +151,13 @@ extern "C" {
 #define MAX_PIN_NUM  0x40
 
 #define PIN_CHECK_VALID(pin) ((pin >=  MAX_PIN_NUM) ? 0 : 1)
+// The ten single-ended ADC0 inputs, per the LPC55S2x/LPC552x data sheet pin
+// tables: ADC0_0 P0_23, ADC0_1 P0_10, ADC0_2 P0_15, ADC0_3 P0_31,
+// ADC0_4 P1_08, ADC0_8 P0_16, ADC0_9 P0_11, ADC0_10 P0_12, ADC0_11 P1_00,
+// ADC0_12 P1_09. Keep this in step with adc_init()/adc_outtrigger_id().
 #define PIN_HAS_ADC(pin) ((pin == P0_23 || pin == P0_10 || pin == P0_15 || \
-      pin == P0_31 || pin == P1_08 || pin == P0_16 || pin == P1_00 || pin == P1_09) ? 1 : 0)
+      pin == P0_31 || pin == P1_08 || pin == P0_16 || pin == P0_11 || \
+      pin == P0_12 || pin == P1_00 || pin == P1_09) ? 1 : 0)
 
 #ifdef __cplusplus
 }

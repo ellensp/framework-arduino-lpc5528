@@ -249,6 +249,44 @@ void adc_init(uint8_t adc_pin) {
 			LPADC_SetConvTriggerConfig(ADC0,8,&lpadcTrigger_config);
 		break;
 
+		case 0x0B://ADC0_9 P0_11
+			CLOCK_EnableClock(kCLOCK_Gpio0);
+			GPIO_PinInit(GPIO, 0U, 11U, &adcGpio_config);
+			IOCON_PinMuxSet(IOCON, 0U, 11U, ADC_PIN_CONFIG);
+
+			// ADC command config
+			LPADC_GetDefaultConvCommandConfig(&lpadcCommand_config);
+			lpadcCommand_config.sampleChannelMode = kLPADC_SampleChannelSingleEndSideB;
+			lpadcCommand_config.channelNumber = 1;
+			lpadcCommand_config.conversionResolutionMode = kLPADC_ConversionResolutionStandard;
+			LPADC_SetConvCommandConfig(ADC0, 10U, &lpadcCommand_config);
+
+			// Set trigger configuration
+			LPADC_GetDefaultConvTriggerConfig(&lpadcTrigger_config);
+			lpadcTrigger_config.targetCommandId = 10;
+			lpadcTrigger_config.enableHardwareTrigger = false;
+			LPADC_SetConvTriggerConfig(ADC0,9,&lpadcTrigger_config);
+		break;
+
+		case 0x0C://ADC0_10 P0_12
+			CLOCK_EnableClock(kCLOCK_Gpio0);
+			GPIO_PinInit(GPIO, 0U, 12U, &adcGpio_config);
+			IOCON_PinMuxSet(IOCON, 0U, 12U, ADC_PIN_CONFIG);
+
+			// ADC command config
+			LPADC_GetDefaultConvCommandConfig(&lpadcCommand_config);
+			lpadcCommand_config.sampleChannelMode = kLPADC_SampleChannelSingleEndSideB;
+			lpadcCommand_config.channelNumber = 2;
+			lpadcCommand_config.conversionResolutionMode = kLPADC_ConversionResolutionStandard;
+			LPADC_SetConvCommandConfig(ADC0, 11U, &lpadcCommand_config);
+
+			// Set trigger configuration
+			LPADC_GetDefaultConvTriggerConfig(&lpadcTrigger_config);
+			lpadcTrigger_config.targetCommandId = 11;
+			lpadcTrigger_config.enableHardwareTrigger = false;
+			LPADC_SetConvTriggerConfig(ADC0,10,&lpadcTrigger_config);
+		break;
+
 		case 0x20://ADC0_11 P1_0
 			CLOCK_EnableClock(kCLOCK_Gpio1);
 			GPIO_PinInit(GPIO, 1U, 0U, &adcGpio_config);
@@ -296,16 +334,36 @@ void adc_init(uint8_t adc_pin) {
 
 uint32_t analogRead(uint8_t adc_pin) {
 	lpadc_conv_result_t lpadcResult_config;
-	uint32_t channelid=0;
-    channelid = adc_outtrigger_id(adc_pin);
-	LPADC_DoSoftwareTrigger(ADC0, 1<<channelid); /* 1U is trigger0 mask. */
-	while (!LPADC_GetConvResult(ADC0, &lpadcResult_config, 0U));
-    if(lpadcResult_config.commandIdSource == (channelid+1))
-	{
+	uint32_t channelid = adc_outtrigger_id(adc_pin);
+
+	/* adc_outtrigger_id() returns 100 for a pin with no ADC channel. Shifting
+	 * by that is undefined behaviour, and no trigger was ever configured for
+	 * it, so bail out instead. */
+	if (channelid > 15U) return 0;
+
+	LPADC_DoSoftwareTrigger(ADC0, 1UL << channelid);
+
+	/* Bounded wait. analogRead() is called from Marlin's temperature ISR; if
+	 * the conversion never completes (pin never passed through adc_init(),
+	 * ADC powered down, ...) an unbounded spin here locks up the board. */
+	uint32_t timeout = 100000UL;
+	while (!LPADC_GetConvResult(ADC0, &lpadcResult_config, 0U)) {
+		if (--timeout == 0U) {
+			ADC0->SWTRIG = 0x00;
+			return 0;
+		}
+	}
+
+	if (lpadcResult_config.commandIdSource == (channelid + 1U)) {
+		/* Standard (12-bit single-ended) resolution puts the result in
+		 * D[14:3] with D[15] and D[2:0] zero, so >> 3 gives 0..4095.
+		 * (UM11126 39.6.19 Table 729) */
 		return (lpadcResult_config.convValue >> 3U);
 	}
+
+	/* Result came from a different command - discard it. */
 	ADC0->SWTRIG = 0x00;
-	// return 0;//by dylan
+	return 0;
 }
 
 uint8_t adc_outtrigger_id(const uint8_t adc_pin) {
