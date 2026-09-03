@@ -64,11 +64,22 @@ class TwoWire {
 
     static uint8_t transmitting;
 
+    static uint8_t requestedSDA;
+    static uint8_t requestedSCL;
+
   public:
     TwoWire();
     void begin();
     void begin(int sda, int scl);
     void begin(uint8_t sda, uint8_t scl);
+
+    /* Arduino-style pin selection, called before begin(). The I2C instance is
+     * chosen at compile time via USEDI2CDEV_M, so these record the request and
+     * are honoured only when they match the configured instance's pins. */
+    void setSDA(uint8_t sda);
+    void setSCL(uint8_t scl);
+    void setSDA(int sda) { setSDA((uint8_t)sda); }
+    void setSCL(int scl) { setSCL((uint8_t)scl); }
     void beginTransmission(uint8_t);
     void beginTransmission(int);
     uint8_t endTransmission(void);

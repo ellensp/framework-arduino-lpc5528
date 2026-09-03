@@ -418,9 +418,15 @@ void TwoWire::begin(void) {
 
 }
 
+uint8_t TwoWire::requestedSDA = 0xFF;
+uint8_t TwoWire::requestedSCL = 0xFF;
+
+void TwoWire::setSDA(uint8_t sda) { requestedSDA = sda; }
+void TwoWire::setSCL(uint8_t scl) { requestedSCL = scl; }
+
 void TwoWire::begin(int sda, int scl) {
-  (void)sda;
-  (void)scl;
+  setSDA((uint8_t)sda);
+  setSCL((uint8_t)scl);
   begin();
 }
 
