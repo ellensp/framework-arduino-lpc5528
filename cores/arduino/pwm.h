@@ -139,4 +139,21 @@ bool pwm_set_frequency(const uint8_t pin, const uint32_t frequency);
 */
 uint8_t pwm_outchannel_id(const uint8_t pin);
 
+/*
+* true if the pin has a hardware PWM output (an SCTimer output or a CTIMER
+* match output). Pins without one can only be driven on/off or by software PWM.
+*/
+bool pwm_pin_has_hardware(const uint8_t pin);
+
+/*
+* set the duty cycle as value/scale, independent of analogWriteResolution().
+* pin:
+*    the pwm pin
+* value:
+*    numerator, clamped to scale
+* scale:
+*    denominator (e.g. 255 for 8-bit duty)
+*/
+bool pwm_write_scaled(const uint8_t pin, const uint32_t value, const uint32_t scale);
+
 #endif //_PWM_H_

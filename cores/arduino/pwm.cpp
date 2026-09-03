@@ -238,6 +238,105 @@ void analogWriteDuty(uint8_t pwm_pin,uint16_t pwm_duty) {
 	SCT0->CONFIG &= ~(1 << 7);
 }
 
+
+/*******************************************************************************
+ * CTIMER PWM
+ *
+ * The SCTimer above gives ten PWM outputs that all share one cycle length
+ * (UM11126 27 "features"). Some pins have no SCTimer output at all, and a
+ * second, independent PWM frequency is often needed (a servo at 50 Hz next to
+ * heaters and fans in the kHz range), so the standard counter/timers are
+ * offered here as well.
+ *
+ * Each CTIMER provides three single edge controlled PWM outputs on MAT[2:0];
+ * one further match register - MR3 here - sets the cycle length
+ * (UM11126 25.6.12). Per UM11126 25.7.1 the outputs go LOW at the start of
+ * every cycle and HIGH when their own match fires, so the match value is the
+ * inverse of the duty cycle, and a match beyond the cycle length never fires
+ * and leaves the output LOW.
+ *
+ * CTIMER0 and CTIMER1 are the Marlin step and temperature timers and CTIMER4
+ * is used by SoftwareSerial, so only CTIMER2 and CTIMER3 are exposed.
+ ******************************************************************************/
+
+#define CTIMER_PWM_COUNT       2      // CTIMER2 and CTIMER3
+#define CTIMER_PWM_FIRST       2      // index 0 refers to CTIMER2
+#define CTIMER_PWM_DEFAULT_HZ  1000
+
+typedef struct {
+  uint8_t pin;    // port << 5 | bit
+  uint8_t timer;  // CTIMER number
+  uint8_t match;  // match/output 0..2
+  uint8_t func;   // IOCON function select
+} ctimer_pwm_pin_t;
+
+/* From the LPC55S2x/LPC552x data sheet pin description tables. */
+static const ctimer_pwm_pin_t ctimer_pwm_pins[] = {
+  // CTIMER2
+  { P0_10, 2, 0, 3 }, { P1_05, 2, 0, 3 },
+  { P1_04, 2, 1, 3 }, { P1_06, 2, 1, 3 },
+  { P0_11, 2, 2, 2 }, { P1_07, 2, 2, 3 },
+  // CTIMER3
+  { P0_05, 3, 0, 3 },
+  { P1_19, 3, 1, 3 },
+  { P0_27, 3, 2, 3 }, { P1_21, 3, 2, 3 },
+};
+
+static CTIMER_Type *const ctimer_pwm_base[CTIMER_PWM_COUNT] = { CTIMER2, CTIMER3 };
+static const clock_attach_id_t ctimer_pwm_clk[CTIMER_PWM_COUNT] = { kPLL0_to_CTIMER2, kPLL0_to_CTIMER3 };
+
+static uint32_t ctimer_pwm_period[CTIMER_PWM_COUNT]    = { 0, 0 };
+static uint32_t ctimer_pwm_duty[CTIMER_PWM_COUNT][3]   = { { 0, 0, 0 }, { 0, 0, 0 } };  // Q16 fraction
+
+static const ctimer_pwm_pin_t *ctimer_pwm_lookup(const uint8_t pin) {
+  for (uint32_t i = 0; i < sizeof(ctimer_pwm_pins) / sizeof(ctimer_pwm_pins[0]); i++)
+    if (ctimer_pwm_pins[i].pin == pin) return &ctimer_pwm_pins[i];
+  return NULL;
+}
+
+/* Apply a Q16 duty fraction to one match output. */
+static void ctimer_pwm_apply(const uint8_t idx, const uint8_t match) {
+  CTIMER_Type *base = ctimer_pwm_base[idx];
+  const uint32_t period = ctimer_pwm_period[idx];
+  const uint32_t duty   = ctimer_pwm_duty[idx][match];
+
+  if (duty == 0U)               // never matches -> output stays LOW
+    base->MR[match] = period + 1U;
+  else if (duty >= 0x10000U)    // matches at count 0 -> HIGH for the whole cycle
+    base->MR[match] = 0U;
+  else
+    base->MR[match] = period - (uint32_t)(((uint64_t)period * duty) >> 16);
+}
+
+static void ctimer_pwm_set_period(const uint8_t idx, const uint32_t frequency) {
+  CTIMER_Type *base = ctimer_pwm_base[idx];
+  const uint32_t clk = CLOCK_GetCTimerClkFreq(idx + CTIMER_PWM_FIRST);
+  uint32_t period = frequency ? (clk / frequency) : 0U;
+  if (period < 2U) period = 2U;
+
+  ctimer_pwm_period[idx] = period - 1U;
+  base->MR[3] = period - 1U;
+
+  // Re-apply every enabled channel so duty cycles survive a frequency change.
+  for (uint8_t m = 0; m < 3; m++)
+    if (base->PWMC & (1UL << m)) ctimer_pwm_apply(idx, m);
+}
+
+static void ctimer_pwm_init(const uint8_t idx, const uint32_t frequency) {
+  if (ctimer_pwm_period[idx]) return;   // already running
+
+  ctimer_config_t config;
+  CTIMER_GetDefaultConfig(&config);
+  CLOCK_AttachClk(ctimer_pwm_clk[idx]);
+  CTIMER_Init(ctimer_pwm_base[idx], &config);
+
+  CTIMER_Type *base = ctimer_pwm_base[idx];
+  base->PR   = 0U;              // count at the full timer clock
+  base->MCR |= (1UL << 10);     // MR3R: reset TC when MR3 matches
+  ctimer_pwm_set_period(idx, frequency);
+  base->TCR  = 1U;              // enable the counter
+}
+
 //********************************************
 void pwm_init(const uint16_t frequency) {
     uint32_t Clockfreq = 0;
@@ -266,6 +365,29 @@ void pwm_init(const uint16_t frequency) {
 
 bool pwm_attach_pin(const uint8_t pwm_pin, const uint32_t value) {
 	    uint32_t pwm_pulse = 0;
+
+		// Pins with a CTIMER match output are driven from CTIMER2/CTIMER3,
+		// which have their own cycle length independent of the SCTimer.
+		const ctimer_pwm_pin_t * const ct = ctimer_pwm_lookup(pwm_pin);
+		if (ct) {
+			const uint8_t idx = ct->timer - CTIMER_PWM_FIRST;
+			ctimer_pwm_init(idx, CTIMER_PWM_DEFAULT_HZ);
+			CLOCK_EnableClock(kCLOCK_Iocon);
+			IOCON_PinMuxSet(IOCON, get_gpio_port(pwm_pin), get_gpio_pin(pwm_pin),
+			                (uint32_t)ct->func | 0x100u);
+			CLOCK_DisableClock(kCLOCK_Iocon);
+			ctimer_pwm_duty[idx][ct->match] =
+				ResulotionBit ? (uint32_t)(((uint64_t)value << 16) / ResulotionBit) : 0U;
+			ctimer_pwm_apply(idx, ct->match);
+			ctimer_pwm_base[idx]->PWMC |= (1UL << ct->match);
+			return true;
+		}
+
+		// The SCTimer needs its cycle length set before any output is useful.
+		// Callers that never call pwm_init() (Marlin's heater/fan PWM) would
+		// otherwise attach against a zero period.
+		if (SCT0->MATCHREL[0] == 0U) pwm_init(PwmFrequency);
+
 		pwm_pulse = SCT0->MATCHREL[0] * value / ResulotionBit;
 	    CLOCK_EnableClock(kCLOCK_Iocon);
 		switch(pwm_pin)
@@ -417,23 +539,80 @@ bool pwm_attach_pin(const uint8_t pwm_pin, const uint32_t value) {
 }
 
 bool pwm_detach_pin(const uint8_t pin) {
-        SCTIMER_StopTimer(SCT0, (uint32_t)kSCTIMER_Counter_U);
+		// Release just this output. Stopping the shared counter here would
+		// take every other PWM pin down with it - detaching a servo would
+		// stop the heater and fan outputs.
+		const ctimer_pwm_pin_t * const ct = ctimer_pwm_lookup(pin);
+		if (ct) {
+			const uint8_t idx = ct->timer - CTIMER_PWM_FIRST;
+			ctimer_pwm_base[idx]->PWMC &= ~(1UL << ct->match);
+			ctimer_pwm_duty[idx][ct->match] = 0U;
+		}
+		else {
+			const uint8_t ch = pwm_outchannel_id(pin);
+			if (ch <= 9) {
+				SCT0->OUT[ch].SET = 0U;      // stop the period event setting it
+				SCT0->OUT[ch].CLR = 0U;      // stop the duty event clearing it
+				SCT0->CONFIG |= (1 << 7);
+				SCT0->MATCHREL[ch + 1] = 0U;
+				SCT0->CONFIG &= ~(1 << 7);
+			}
+		}
 		pinMode(pin,OUTPUT);
 		digitalWrite(pin,LOW);
 		return true;
 }
 
 uint32_t pwm_get_period(const uint8_t pin) {
+	const ctimer_pwm_pin_t * const ct = ctimer_pwm_lookup(pin);
+	if (ct) return ctimer_pwm_period[ct->timer - CTIMER_PWM_FIRST] + 1U;
 	return (SCT0->MATCHREL[0]+1);
 }
 
 bool pwm_set_frequency(const uint8_t pin, const uint32_t frequency) {
-	return 0;
+	if (frequency == 0U) return false;
+
+	const ctimer_pwm_pin_t * const ct = ctimer_pwm_lookup(pin);
+	if (ct) {
+		const uint8_t idx = ct->timer - CTIMER_PWM_FIRST;
+		if (!ctimer_pwm_period[idx]) return false;
+		// Shared by the three match outputs of this CTIMER; duty cycles are
+		// re-applied so they keep their ratio across the change.
+		ctimer_pwm_set_period(idx, frequency);
+		return true;
+	}
+
+	if (pwm_outchannel_id(pin) > 9) return false;
+
+	// The SCTimer's cycle length is common to all ten outputs (UM11126 27), so
+	// this retunes every SCTimer PWM pin. Rescale the live duty cycles.
+	const uint32_t old_period = SCT0->MATCHREL[0] + 1U;
+	uint32_t period = CLOCK_GetFreq(kCLOCK_BusClk) / frequency;
+	if (period < 2U) period = 2U;
+
+	SCT0->CONFIG |= (1 << 7);
+	for (uint8_t ch = 0; ch < 10; ch++) {
+		const uint32_t pulse = SCT0->MATCHREL[ch + 1];
+		if (pulse) SCT0->MATCHREL[ch + 1] = (uint32_t)(((uint64_t)pulse * period) / old_period);
+	}
+	SCT0->MATCHREL[0] = period - 1U;
+	SCT0->CONFIG &= ~(1 << 7);
+	return true;
 }
 
 bool pwm_write(const uint8_t pin, const uint32_t value) {
 	uint32_t pwm_pulse = 0;
 	uint8_t pwmid=0;
+
+	const ctimer_pwm_pin_t * const ct = ctimer_pwm_lookup(pin);
+	if (ct) {
+		const uint8_t idx = ct->timer - CTIMER_PWM_FIRST;
+		if (!ctimer_pwm_period[idx]) return false;   // not attached
+		ctimer_pwm_duty[idx][ct->match] =
+			ResulotionBit ? (uint32_t)(((uint64_t)value << 16) / ResulotionBit) : 0U;
+		ctimer_pwm_apply(idx, ct->match);
+		return true;
+	}
 
 	SCT0->CONFIG |= (1 << 7);
 	pwm_pulse = SCT0->MATCHREL[0] * ((float)(value) / (float)(ResulotionBit));
@@ -532,4 +711,45 @@ uint8_t pwm_outchannel_id(const uint8_t pin) {
 			 		return 100;
 			break;
 		}
+}
+
+
+bool pwm_pin_has_hardware(const uint8_t pin) {
+	return ctimer_pwm_lookup(pin) != NULL || pwm_outchannel_id(pin) <= 9;
+}
+
+bool pwm_write_scaled(const uint8_t pin, const uint32_t value, const uint32_t scale) {
+	if (scale == 0U) return false;
+
+	const ctimer_pwm_pin_t * const ct = ctimer_pwm_lookup(pin);
+	if (ct) {
+		const uint8_t idx = ct->timer - CTIMER_PWM_FIRST;
+		if (!ctimer_pwm_period[idx]) return false;
+		ctimer_pwm_duty[idx][ct->match] = (uint32_t)(((uint64_t)value << 16) / scale);
+		ctimer_pwm_apply(idx, ct->match);
+		return true;
+	}
+
+	const uint8_t ch = pwm_outchannel_id(pin);
+	if (ch > 9) return false;
+
+	const uint32_t period = SCT0->MATCHREL[0];
+	SCT0->CONFIG |= (1 << 7);
+	if (value == 0U) {                       // hold LOW
+		SCT0->OUT[ch].SET = 0U;
+		SCT0->OUT[ch].CLR = (1UL << (ch + 1));
+		SCT0->MATCHREL[ch + 1] = 0U;
+	}
+	else if (value >= scale) {               // hold HIGH
+		SCT0->OUT[ch].SET = (1UL << 0);
+		SCT0->OUT[ch].CLR = 0U;
+		SCT0->MATCHREL[ch + 1] = period;
+	}
+	else {
+		SCT0->OUT[ch].SET = (1UL << 0);
+		SCT0->OUT[ch].CLR = (1UL << (ch + 1));
+		SCT0->MATCHREL[ch + 1] = (uint32_t)(((uint64_t)period * value) / scale);
+	}
+	SCT0->CONFIG &= ~(1 << 7);
+	return true;
 }
