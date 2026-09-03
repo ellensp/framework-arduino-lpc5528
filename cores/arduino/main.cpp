@@ -49,11 +49,21 @@ __attribute__((constructor(101))) void premain() {
 /*
  * \brief Main entry point of Arduino application
  */
+/*
+ * Both USB stacks are large - the high-speed host alone is around 21 KB of
+ * .text - so neither is linked unless something asks for it. Define USBCON for
+ * the full-speed CDC device and USBHOST for the high-speed host; with both
+ * undefined, --gc-sections drops the lot.
+ */
 int main(void) {
   setup();
   for (;;) {
-    fs_usb_loop();
-    hs_usb_loop();
+    #ifdef USBCON
+      fs_usb_loop();        /* USB0 full-speed device (CDC) */
+    #endif
+    #ifdef USBHOST
+      hs_usb_loop();        /* USB1 high-speed host (U-disk) */
+    #endif
     loop();
   }
 

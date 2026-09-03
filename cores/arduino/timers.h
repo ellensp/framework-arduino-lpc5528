@@ -20,10 +20,6 @@
 #ifndef _TIMERS_H_
 #define _TIMERS_H_
 
-#ifndef __cplusplus
-extern "C" {
-#endif
-
 #include "Arduino.h"
 
 #include "fsl_common.h"
@@ -32,6 +28,12 @@ extern "C" {
 #include "fsl_clock.h"
 #include "fsl_ctimer.h"
 #include <stdint.h>
+
+/* Only the declarations below get C linkage. The includes must stay outside,
+ * or every C++ declaration they pull in would get C linkage too. */
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef void (*p_handler)(void * para);
 
@@ -44,8 +46,8 @@ void timer_update_period(uint8_t timer_num,uint32_t interval);
 // register callback function
 void timer_isr_callback_register(uint8_t time_no, p_handler timer_isr_user);
 
-#ifndef __cplusplus
-extern "C" {
+#ifdef __cplusplus
+}
 #endif
 
 #endif

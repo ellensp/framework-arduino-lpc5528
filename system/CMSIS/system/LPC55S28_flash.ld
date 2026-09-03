@@ -33,12 +33,23 @@ HEAP_SIZE  = DEFINED(__heap_size__)  ? __heap_size__  : 0x0400;
 STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x01000;
 
 /* Specify the memory areas */
+/*
+ * Flash offset for images that sit behind a bootloader.
+ *
+ * Marlin's offset_and_rename.py emits -Wl,--defsym=LD_FLASH_OFFSET=<offset>
+ * when a board sets board_build.offset, so an application can be linked at any
+ * offset without a separate script. Defaults to the 0x28000 used by the stock
+ * MKS bootloader when nothing is passed.
+ */
+__flash_offset = DEFINED(LD_FLASH_OFFSET) ? LD_FLASH_OFFSET : 0x00028000;
+__flash_size   = 0x00080000;
+
 MEMORY
 {
-  m_interrupts          (RX)  : ORIGIN = 0x00028000, LENGTH = 0x00000200
-  m_text                (RX)  : ORIGIN = 0x00028200, LENGTH = 0x00057E00
-  m_data                (RW)  : ORIGIN = 0x20000000, LENGTH = 0x00030000
-  m_usb_sram            (RW)  : ORIGIN = 0x40100000, LENGTH = 0x00004000
+  m_interrupts          (RX)  : ORIGIN = __flash_offset,          LENGTH = 0x00000200
+  m_text                (RX)  : ORIGIN = __flash_offset + 0x200,  LENGTH = __flash_size - __flash_offset - 0x200
+  m_data                (RW)  : ORIGIN = 0x20000000,              LENGTH = 0x00030000
+  m_usb_sram            (RW)  : ORIGIN = 0x40100000,              LENGTH = 0x00004000
 }
 
 /* Define output sections */
