@@ -54,8 +54,14 @@ void CDC_FlushBuffer(void) {
   if (UsbSerial.transmit_buffer.empty()) return;
   if (!s_cdcVcom.attach || s_cdcVcom.cdcAcmHandle == NULL || cdc_tx_busy()) return;
 
-  const uint32_t size = UsbSerial.transmit_buffer.read(s_currSendBuf, DATA_BUFF_SIZE - 1);
-  USB_DeviceCdcAcmSend(s_cdcVcom.cdcAcmHandle, USB_CDC_VCOM_BULK_IN_ENDPOINT, s_currSendBuf, size);
+  // Copy without taking the bytes out, so a refused send loses nothing
+  auto &tx = UsbSerial.transmit_buffer;
+  const uint32_t size = min(tx.available(), DATA_BUFF_SIZE - 1);
+  for (uint32_t i = 0; i < size; i++)
+    s_currSendBuf[i] = tx.buffer[(tx.index_read + i) & tx.buffer_mask];
+
+  if (USB_DeviceCdcAcmSend(s_cdcVcom.cdcAcmHandle, USB_CDC_VCOM_BULK_IN_ENDPOINT, s_currSendBuf, size) == kStatus_USB_Success)
+    tx.index_read = (tx.index_read + size) & tx.buffer_mask;
 }
 
 /**
