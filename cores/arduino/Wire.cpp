@@ -450,7 +450,8 @@ uint8_t TwoWire::requestFrom(uint8_t address, uint8_t quantity) {
   i2c_xfer.subaddressSize = 0;
   i2c_xfer.flags = kI2C_TransferDefaultFlag;
 
-  I2C_MasterTransferBlocking( temp_i2c , &i2c_xfer );
+  // Nothing was read if the transfer failed
+  if (I2C_MasterTransferBlocking( temp_i2c , &i2c_xfer ) != kStatus_Success) quantity = 0;
 
   // set rx buffer iterator vars
   rxBufferIndex = 0;
@@ -477,27 +478,21 @@ void TwoWire::beginTransmission(int address) {
   beginTransmission((uint8_t)address);
 }
 
+// Arduino status codes: 2 = address not acknowledged, 3 = data not
+// acknowledged, 4 = other error.
+static uint8_t wire_status(const status_t status) {
+  switch (status) {
+    case kStatus_Success:      return 0;
+    case kStatus_I2C_Addr_Nak: return 2;
+    case kStatus_I2C_Nak:      return 3;
+    default:                   return 4;
+  }
+}
+
+// As in the Arduino API, the plain form ends with a STOP. An EEPROM only
+// starts its write cycle on the STOP, so without one nothing is stored.
 uint8_t TwoWire::endTransmission(void) {
-  // transmit buffer (blocking)
-  i2c_master_transfer_t i2c_xfer;
-  status_t status = kStatus_Fail;
-  i2c_xfer.slaveAddress = txAddress;
-  i2c_xfer.direction = kI2C_Write; // kI2C_Read  kI2C_Write
-  i2c_xfer.data = txBuffer;
-  i2c_xfer.dataSize = txBufferLength;
-  // i2c_xfer.subaddress = 0x1;
-  i2c_xfer.subaddressSize = 0;
-  i2c_xfer.flags = kI2C_TransferNoStopFlag;
-
-  status = I2C_MasterTransferBlocking( temp_i2c , &i2c_xfer );
-  // reset tx buffer iterator vars
-  txBufferIndex = 0;
-  txBufferLength = 0;
-
-  // indicate that we are done transmitting
-  transmitting = 0;
-
-  return status == kStatus_Success ? 0 : 4;
+  return endTransmission((uint8_t)true);
 }
 
 uint8_t TwoWire::endTransmission(uint8_t stop) {
@@ -525,7 +520,7 @@ uint8_t TwoWire::endTransmission(uint8_t stop) {
   // indicate that we are done transmitting
   transmitting = 0;
 
-  return status == kStatus_Success ? 0 : 4;
+  return wire_status(status);
 }
 
 
