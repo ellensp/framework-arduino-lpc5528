@@ -66,6 +66,11 @@ enum{
 #define HIGH            0x01
 #define LOW             0x00
 
+// Interrupt modes for attachInterrupt(), alongside LOW and HIGH
+#define CHANGE          0x02
+#define FALLING         0x03
+#define RISING          0x04
+
 enum BitOrder {
   LSBFIRST = 0,
   MSBFIRST = 1
@@ -84,6 +89,18 @@ int32_t random(int32_t, int32_t);
 void randomSeed(uint32_t);
 
 char *dtostrf (double __val, signed char __width, unsigned char __prec, char *__s);
+/*
+ * External interrupts (WInterrupts.cpp). Any pin can be used, eight at a time.
+ * attachInterrupt() returns false when the pin or mode is not valid or all
+ * eight slots are taken. digitalPinToInterruptSlot() gives the slot (0 to 7)
+ * a pin is attached to, which is also the index of its PIN_INTn interrupt,
+ * or -1.
+ */
+#define digitalPinToInterrupt(P) (P)
+bool attachInterrupt(uint32_t pin, void (*callback)(void), uint32_t mode);
+void detachInterrupt(uint32_t pin);
+int8_t digitalPinToInterruptSlot(uint32_t pin);
+
 void tone(const pin_t _pin, const uint32_t frequency, const uint32_t duration = 0);
 void noTone(const pin_t _pin);
 

@@ -1,6 +1,6 @@
 {
   "name": "framework-arduino-lpc5528",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "Arduino Wiring-based Framework for the LPC5528 MCU series",
   "keywords": [
     "framework",
