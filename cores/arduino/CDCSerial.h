@@ -47,7 +47,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 size_t min(size_t a,size_t b);
 void CDC_FlushBuffer(void);
 void CDC_FillBuffer(uint32_t free_size);
-void CDC_SendData(void);
 void fs_usb_loop(void);
 
 /**
@@ -175,7 +174,6 @@ public:
       buffered += transmit_buffer.write((uint8_t*)src + buffered, length - buffered);
       CDC_FlushBuffer();
     }
-    delay(1);//add 20211118
     CDC_FlushBuffer();
     return buffered;
   }
@@ -187,7 +185,6 @@ public:
       if (!host_connected) return 0;        // Break infinite loop on host disconect
       CDC_FlushBuffer();
     }
-    delay(1);//add 20211118
     CDC_FlushBuffer();
     return 1;
   }

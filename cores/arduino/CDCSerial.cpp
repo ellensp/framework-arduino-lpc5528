@@ -37,35 +37,25 @@ size_t min(size_t a,size_t b) {
   return a > b ? b : a;
 }
 
-void CDC_SendData(void) {
-    uint32_t size = s_sendSize;
-    int error;
-
-    error = USB_DeviceCdcAcmSend(s_cdcVcom.cdcAcmHandle, USB_CDC_VCOM_BULK_IN_ENDPOINT, s_currSendBuf, size);
-
-    if (error != kStatus_USB_Success)
-    {
-      /* Failure to send Data Handling code here */
-      return;
-    }
-    s_sendSize   = 0;
+// The class driver marks the bulk IN pipe busy from USB_DeviceCdcAcmSend()
+// until the packet has gone out, and s_currSendBuf belongs to the USB
+// controller for that time.
+static bool cdc_tx_busy(void) {
+  return ((usb_device_cdc_acm_struct_t *)s_cdcVcom.cdcAcmHandle)->bulkIn.isBusy;
 }
 
+/**
+ * Send what is waiting in the transmit buffer, if the endpoint is free.
+ * Whatever does not fit, or cannot go yet, stays buffered for the next call.
+ * Packets are kept one byte under the endpoint size so that none needs a
+ * zero-length packet after it.
+ */
 void CDC_FlushBuffer(void) {
-  uint32_t i;
+  if (UsbSerial.transmit_buffer.empty()) return;
+  if (!s_cdcVcom.attach || s_cdcVcom.cdcAcmHandle == NULL || cdc_tx_busy()) return;
 
-  if(UsbSerial.transmit_buffer.available() > 0){
-    s_sendSize = UsbSerial.transmit_buffer.available();
-
-    for (i = 0; i < s_sendSize; i++)
-    {
-      s_currSendBuf[i] = UsbSerial.transmit_buffer.buffer[i];
-    }
-
-    CDC_SendData();
-
-    UsbSerial.transmit_buffer.index_write = 0;
-  }
+  const uint32_t size = UsbSerial.transmit_buffer.read(s_currSendBuf, DATA_BUFF_SIZE - 1);
+  USB_DeviceCdcAcmSend(s_cdcVcom.cdcAcmHandle, USB_CDC_VCOM_BULK_IN_ENDPOINT, s_currSendBuf, size);
 }
 
 void CDC_FillBuffer(uint32_t free_size) {
@@ -107,4 +97,5 @@ bool SerialCDC_available() {
 void fs_usb_loop(void) {
     UsbSerial.host_connected = s_cdcVcom.attach;
     CDC_FillBuffer(UsbSerial.receive_buffer.free());
+    CDC_FlushBuffer();
 }
