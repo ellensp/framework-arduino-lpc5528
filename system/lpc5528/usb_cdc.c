@@ -200,34 +200,34 @@ static usb_status_t USB_DeviceCdcVcomCallback(class_handle_t handle, uint32_t ev
                  */
                 error = USB_DeviceCdcAcmSend(handle, USB_CDC_VCOM_BULK_IN_ENDPOINT, NULL, 0);
             }
-            else if ((1 == s_cdcVcom.attach) && (1 == s_cdcVcom.startTransactions))
-            {
-                if ((epCbParam->buffer != NULL) || ((epCbParam->buffer == NULL) && (epCbParam->length == 0)))
-                {
-                    /* User: add your own code for send complete event */
-                    /* Schedule buffer for next receive event */
-                    error = USB_DeviceCdcAcmRecv(handle, USB_CDC_VCOM_BULK_OUT_ENDPOINT, s_currRecvBuf,
-                                                 g_UsbDeviceCdcVcomDicEndpoints[1].maxPacketSize);
-
-                }
-            }
-            else
-            {
-            }
+            /* The OUT endpoint is not armed from here. A received packet stays in
+             * s_currRecvBuf until CDC_FillBuffer() has taken all of it, and arming
+             * the endpoint before then lets the next packet overwrite it.
+             */
         }
         break;
         case kUSB_DeviceCdcEventRecvResponse:
         {
-            if ((1 == s_cdcVcom.attach) && (1 == s_cdcVcom.startTransactions))
-            {
-                s_recvSize = epCbParam->length;
+            const uint32_t length = epCbParam->length;
 
-                if (!s_recvSize)
-                {
-                    /* Schedule buffer for next receive event */
-                    error = USB_DeviceCdcAcmRecv(handle, USB_CDC_VCOM_BULK_OUT_ENDPOINT, s_currRecvBuf,
-                                                 g_UsbDeviceCdcVcomDicEndpoints[1].maxPacketSize);
-                }
+            if (length == USB_CANCELLED_TRANSFER_LENGTH)
+            {
+                /* The transfer was cancelled (bus reset, port closed). The endpoint is armed again when
+                 * the configuration is set.
+                 */
+            }
+            else if ((length != 0) && (1 == s_cdcVcom.attach) && (1 == s_cdcVcom.startTransactions))
+            {
+                /* Hold this packet. CDC_FillBuffer() arms the endpoint when it has been consumed, so
+                 * the host is held off until there is room for more.
+                 */
+                s_recvSize = length;
+            }
+            else
+            {
+                /* Nothing to keep: listen for the next packet */
+                error = USB_DeviceCdcAcmRecv(handle, USB_CDC_VCOM_BULK_OUT_ENDPOINT, s_currRecvBuf,
+                                             g_UsbDeviceCdcVcomDicEndpoints[1].maxPacketSize);
             }
         }
         break;
