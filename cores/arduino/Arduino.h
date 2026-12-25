@@ -33,6 +33,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef _ARDUINO_H_
 #define _ARDUINO_H_
 
+#include <stdint.h>
+#include <stdbool.h>
+
 #include "pinmapping.h"
 #include "wiring_digital.h"
 #include "wiring_time.h"
@@ -84,8 +87,10 @@ typedef int16_t pin_t;
 void cli(void); // Disable
 void sei(void); // Enable
 
-int32_t random(int32_t);
-int32_t random(int32_t, int32_t);
+#ifdef __cplusplus
+  int32_t random(int32_t);            // Overloads: C++ only
+  int32_t random(int32_t, int32_t);
+#endif
 void randomSeed(uint32_t);
 
 char *dtostrf (double __val, signed char __width, unsigned char __prec, char *__s);
@@ -101,7 +106,11 @@ bool attachInterrupt(uint32_t pin, void (*callback)(void), uint32_t mode);
 void detachInterrupt(uint32_t pin);
 int8_t digitalPinToInterruptSlot(uint32_t pin);
 
-void tone(const pin_t _pin, const uint32_t frequency, const uint32_t duration = 0);
+#ifdef __cplusplus
+  void tone(const pin_t _pin, const uint32_t frequency, const uint32_t duration = 0);
+#else
+  void tone(const pin_t _pin, const uint32_t frequency, const uint32_t duration);
+#endif
 void noTone(const pin_t _pin);
 
 extern void setup(void) ;

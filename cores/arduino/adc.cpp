@@ -332,38 +332,40 @@ void adc_init(uint8_t adc_pin) {
 	CLOCK_DisableClock(kCLOCK_Iocon);
 }
 
+/*
+ * A read may be started from the main loop and from an interrupt (Marlin's
+ * temperature ISR), and the two share the ADC and its result FIFO. So the
+ * whole read runs with interrupts masked - a single conversion takes a few
+ * microseconds - the FIFO is emptied first, and only a result from this pin's
+ * own command is accepted. The pin's trigger outranks any trigger above it,
+ * so a long command that is under way gives way to it.
+ */
 uint32_t analogRead(uint8_t adc_pin) {
-	lpadc_conv_result_t lpadcResult_config;
-	uint32_t channelid = adc_outtrigger_id(adc_pin);
+	lpadc_conv_result_t result;
+	uint32_t value = 0;
+	const uint32_t channelid = adc_outtrigger_id(adc_pin);
 
-	/* adc_outtrigger_id() returns 100 for a pin with no ADC channel. Shifting
-	 * by that is undefined behaviour, and no trigger was ever configured for
-	 * it, so bail out instead. */
+	/* adc_outtrigger_id() returns 100 for a pin with no ADC channel, and no
+	 * trigger was ever configured for it. */
 	if (channelid > 15U) return 0;
 
+	const uint32_t primask = DisableGlobalIRQ();
+	LPADC_DoResetFIFO0(ADC0);
 	LPADC_DoSoftwareTrigger(ADC0, 1UL << channelid);
 
-	/* Bounded wait. analogRead() is called from Marlin's temperature ISR; if
-	 * the conversion never completes (pin never passed through adc_init(),
-	 * ADC powered down, ...) an unbounded spin here locks up the board. */
-	uint32_t timeout = 100000UL;
-	while (!LPADC_GetConvResult(ADC0, &lpadcResult_config, 0U)) {
-		if (--timeout == 0U) {
-			ADC0->SWTRIG = 0x00;
-			return 0;
+	/* Bounded wait: if the conversion never completes (pin never passed
+	 * through adc_init(), ADC powered down, ...) give up and return 0. */
+	for (uint32_t timeout = 5000UL; timeout; --timeout) {
+		if (LPADC_GetConvResult(ADC0, &result, 0U) && result.commandIdSource == (channelid + 1U)) {
+			/* Standard (12-bit single-ended) resolution puts the result in
+			 * D[14:3] with D[15] and D[2:0] zero, so >> 3 gives 0..4095.
+			 * (UM11126 39.6.19 Table 729) */
+			value = result.convValue >> 3U;
+			break;
 		}
 	}
-
-	if (lpadcResult_config.commandIdSource == (channelid + 1U)) {
-		/* Standard (12-bit single-ended) resolution puts the result in
-		 * D[14:3] with D[15] and D[2:0] zero, so >> 3 gives 0..4095.
-		 * (UM11126 39.6.19 Table 729) */
-		return (lpadcResult_config.convValue >> 3U);
-	}
-
-	/* Result came from a different command - discard it. */
-	ADC0->SWTRIG = 0x00;
-	return 0;
+	EnableGlobalIRQ(primask);
+	return value;
 }
 
 uint8_t adc_outtrigger_id(const uint8_t adc_pin) {
