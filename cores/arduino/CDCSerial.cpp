@@ -58,31 +58,22 @@ void CDC_FlushBuffer(void) {
   USB_DeviceCdcAcmSend(s_cdcVcom.cdcAcmHandle, USB_CDC_VCOM_BULK_IN_ENDPOINT, s_currSendBuf, size);
 }
 
+/**
+ * Move a received packet from s_currRecvBuf into the receive buffer, as far
+ * as there is room. The endpoint is armed for the next packet only when the
+ * whole of this one has been taken, so the host is held off until then.
+ */
 void CDC_FillBuffer(uint32_t free_size) {
-  if(free_size > 0){
-    if(0 != s_recvSize){
-      uint8_t copy_size  = min(free_size,s_recvSize);
+  static uint32_t taken = 0;                // Bytes of the current packet already moved
+  const uint32_t pending = s_recvSize;      // Set by the USB interrupt when a packet arrives
+  if (pending == 0 || free_size == 0) return;
 
-      // PRINTF("Fill %d bytes\r\n",copy_size);
+  taken += UsbSerial.receive_buffer.write(s_currRecvBuf + taken, min(free_size, pending - taken));
+  if (taken < pending) return;              // The rest waits for room
 
-      if(UsbSerial.receive_buffer.index_write + copy_size < UsbSerial.receive_buffer.size()){
-        memcpy(UsbSerial.receive_buffer.buffer + UsbSerial.receive_buffer.index_write,s_currRecvBuf,copy_size);
-      }else{
-        memcpy(UsbSerial.receive_buffer.buffer + UsbSerial.receive_buffer.index_write,
-              s_currRecvBuf,
-              UsbSerial.receive_buffer.size() - UsbSerial.receive_buffer.index_write);
-
-        memcpy(UsbSerial.receive_buffer.buffer,
-              s_currRecvBuf + UsbSerial.receive_buffer.size() - UsbSerial.receive_buffer.index_write,
-              copy_size - UsbSerial.receive_buffer.size() + UsbSerial.receive_buffer.index_write);
-
-      }
-      s_recvSize = 0;
-      UsbSerial.receive_buffer.index_write = (UsbSerial.receive_buffer.index_write + copy_size)
-                          & UsbSerial.receive_buffer.buffer_mask;
-      USB_DeviceCdcAcmSend(s_cdcVcom.cdcAcmHandle, USB_CDC_VCOM_BULK_IN_ENDPOINT, s_currSendBuf, 0);// continute to receive
-    }
-  }
+  taken = 0;
+  s_recvSize = 0;
+  USB_DeviceCdcAcmRecv(s_cdcVcom.cdcAcmHandle, USB_CDC_VCOM_BULK_OUT_ENDPOINT, s_currRecvBuf, DATA_BUFF_SIZE);
 }
 
 
