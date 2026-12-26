@@ -120,6 +120,25 @@ void SPIClass::readRxbuffer(uint8_t *buffer,uint16_t size) {
    }
 }
 
+/* What each bus (by Flexcomm number) was last set up with. beginTransaction()
+ * is called for every SD card command, so it only touches the hardware when
+ * something differs. */
+static struct {
+   bool begun;
+   uint32_t clock;
+   spi_data_width_t dataSize;
+   spi_shift_direction_t bitOrder;
+   spi_dataMode_t dataMode;
+   bool dmaEn;
+} busState[9];
+
+/* The clock a bus divides its bit rate from: see begin() */
+static uint32_t busClock(SPI_Type *spi_id) {
+   if (spi_id == SPI8) return CLOCK_GetFlexCommClkFreq(8U);
+   if (spi_id == SPI0) return CLOCK_GetFlexCommClkFreq(0U);
+   return 12000000;
+}
+
 SPIClass::SPIClass(uint8_t device) {
   #if BOARD_NR_SPI >= 1
     _settings[0].dataMode = SPI_MODE0;
@@ -335,10 +354,19 @@ void SPIClass::begin(void) {
       RESET_PeripheralReset(kFC7_RST_SHIFT_RSTn);
    }
    updateSettings();
+
+   auto &bus = busState[SPI_GetInstance(_currentSetting->spi_id)];
+   bus.begun    = true;
+   bus.clock    = _currentSetting->clock;
+   bus.dataSize = _currentSetting->dataSize;
+   bus.bitOrder = _currentSetting->bitOrder;
+   bus.dataMode = _currentSetting->dataMode;
+   bus.dmaEn    = _currentSetting->dmaEn;
 }
 
 void SPIClass::end() {
    SPI_Deinit(_currentSetting->spi_id);
+   busState[SPI_GetInstance(_currentSetting->spi_id)].begun = false;
 }
 
 void SPIClass::endTransaction() {}
@@ -349,13 +377,28 @@ void SPIClass::beginTransaction(const class SPISettings&cfg) {
   setDataSize(cfg.dataSize);
   setClock(cfg.clock);
   setDmaUse(cfg.dmaEn);
+
+  auto &bus = busState[SPI_GetInstance(_currentSetting->spi_id)];
+  if (bus.begun
+    && bus.dataSize == _currentSetting->dataSize && bus.bitOrder == _currentSetting->bitOrder
+    && bus.dataMode == _currentSetting->dataMode && bus.dmaEn == _currentSetting->dmaEn
+  ) {
+    // Set up already. At most the bit rate differs.
+    if (bus.clock != _currentSetting->clock) {
+      setClockDivider(_currentSetting->clock);
+      bus.clock = _currentSetting->clock;
+    }
+    return;
+  }
+
   begin();
 }
 
 void SPIClass::setClockDivider(uint32_t baudrate) {
-   SPI7->CFG &= ~(SPI_CFG_ENABLE_MASK);
-   SPI_MasterSetBaud(_currentSetting->spi_id,baudrate,12000000);
-   SPI7->CFG |= SPI_CFG_ENABLE_MASK;
+   SPI_Type * const base = _currentSetting->spi_id;
+   base->CFG &= ~(SPI_CFG_ENABLE_MASK);
+   SPI_MasterSetBaud(base, baudrate, busClock(base));
+   base->CFG |= SPI_CFG_ENABLE_MASK;
 }
 
 void SPIClass::transfer16(uint16_t *buffer,uint16_t size) {
@@ -966,16 +1009,7 @@ void SPIClass::updateSettings() {
          userConfig.phase    = kSPI_ClockPhaseFirstEdge;
          break;
    }
-   if(_currentSetting->spi_id == SPI8) {
-      SPI_MasterInit(_currentSetting->spi_id, &userConfig,CLOCK_GetFlexCommClkFreq(8U));
-   }
-   else if(_currentSetting->spi_id == SPI0) {
-      SPI_MasterInit(_currentSetting->spi_id, &userConfig,CLOCK_GetFlexCommClkFreq(0U));
-   }
-   else {
-      SPI_MasterInit(_currentSetting->spi_id, &userConfig,12000000);
-      // SPI_MasterInit(_currentSetting->spi_id, &userConfig,CLOCK_GetFlexCommClkFreq(8U));
-   }
+   SPI_MasterInit(_currentSetting->spi_id, &userConfig, busClock(_currentSetting->spi_id));
 
    if(_currentSetting->dmaEn == true) {
       /* DMA init */
