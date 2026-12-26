@@ -166,25 +166,39 @@ public:
     return buffered;
   }
 
-  size_t write(char* src, size_t length) {
-    size_t buffered = transmit_buffer.write((uint8_t*)src, length);
-    const uint32_t usb_tx_timeout = millis() + USBCDCTIMEOUT;
-    while (buffered != length && (millis() < usb_tx_timeout)) {
-      if (!host_connected) return 0;
-      buffered += transmit_buffer.write((uint8_t*)src + buffered, length - buffered);
-      CDC_FlushBuffer();
+  /**
+   * Wait for room in the transmit buffer, for USBCDCTIMEOUT at most.
+   *
+   * A host that is enumerated but not reading (no program has the port open)
+   * never takes the data. Once a wait has timed out the output is dropped
+   * without waiting until the buffer has room again, or every character
+   * would cost the full timeout and a long report would hold the caller for
+   * many seconds.
+   */
+  bool waitForRoom() {
+    if (!transmit_buffer.full()) { tx_stalled = false; return true; }
+    CDC_FlushBuffer();
+    if (!tx_stalled) {
+      const uint32_t usb_tx_timeout = millis() + USBCDCTIMEOUT;
+      while (transmit_buffer.full() && host_connected && (millis() < usb_tx_timeout)) CDC_FlushBuffer();
     }
+    tx_stalled = transmit_buffer.full();
+    return !tx_stalled && host_connected;
+  }
+
+  size_t write(char* src, size_t length) {
+    if (!host_connected) return 0;
+    size_t buffered = 0;
+    while (buffered != length && waitForRoom())
+      buffered += transmit_buffer.write((uint8_t*)src + buffered, length - buffered);
     CDC_FlushBuffer();
     return buffered;
   }
 
   size_t write(const uint8_t c) {
     if (!host_connected) return 0;          // Do not fill buffer when host disconnected
-    const uint32_t usb_tx_timeout = millis() + USBCDCTIMEOUT;
-    while (transmit_buffer.write(c) == 0 && (millis() < usb_tx_timeout)) { // Block until there is free room in buffer
-      if (!host_connected) return 0;        // Break infinite loop on host disconect
-      CDC_FlushBuffer();
-    }
+    if (!waitForRoom()) return 0;           // The host is not reading
+    transmit_buffer.write(c);
     CDC_FlushBuffer();
     return 1;
   }
@@ -219,14 +233,7 @@ public:
     va_end(vArgs);
 
     if (length > 0 && length < 256) {
-      uint32_t usb_tx_timeout = millis() + USBCDCTIMEOUT;
-
-      buffered = transmit_buffer.write(buffer,length);
-      while (buffered < (size_t)length && host_connected && (millis() < usb_tx_timeout)) {
-        buffered += transmit_buffer.write((uint8_t*)buffer + buffered, length - buffered);
-        CDC_FlushBuffer();
-      }
-      CDC_FlushBuffer();
+      buffered = write((char*)buffer, length);
     }
     return buffered;
   }
@@ -234,6 +241,7 @@ public:
   RingBuffer<uint8_t, 128> receive_buffer;
   RingBuffer<uint8_t, 128> transmit_buffer;
   volatile bool host_connected;
+  bool tx_stalled = false;                  // A wait for the host timed out, and the buffer is still full
 };
 
 extern CDCSerial UsbSerial;
