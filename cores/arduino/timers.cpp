@@ -34,7 +34,7 @@ void timer_start(uint8_t timer_num,uint32_t interval) {
 			matchConfig0.enableInterrupt    = true;
 			CTIMER_SetupMatch(CTIMER0, kCTIMER_Match_0, &matchConfig0);
 		CTIMER0->MCR |= (1 << 24); // TIMER0 Channel0 Reload enable
-		CTIMER0->MSR[0] |= matchConfig0.matchValue; // TIMER0 Channel0 reload value
+		CTIMER0->MSR[0] = matchConfig0.matchValue; // TIMER0 Channel0 reload value
 		NVIC_SetPriority(CTIMER0_IRQn,2);
 			CTIMER_StartTimer(CTIMER0);
 			break;
@@ -48,7 +48,7 @@ void timer_start(uint8_t timer_num,uint32_t interval) {
 			matchConfig1.enableInterrupt    = true;
 			CTIMER_SetupMatch(CTIMER1, kCTIMER_Match_0, &matchConfig1);
 		CTIMER1->MCR |= (1 << 24); // TIMER1 Channel0 Reload enable
-		CTIMER1->MSR[0] |= matchConfig1.matchValue; // TIMER1 Channel0 reload value
+		CTIMER1->MSR[0] = matchConfig1.matchValue; // TIMER1 Channel0 reload value
 		NVIC_SetPriority(CTIMER1_IRQn,2);
 			CTIMER_StartTimer(CTIMER1);
 			break;
@@ -62,7 +62,7 @@ void timer_start(uint8_t timer_num,uint32_t interval) {
 			matchConfig2.enableInterrupt    = true;
 			CTIMER_SetupMatch(CTIMER2, kCTIMER_Match_0, &matchConfig2);
 		CTIMER2->MCR |= (1 << 24); // TIMER2 Channel0 Reload enable
-		CTIMER2->MSR[0] |= matchConfig2.matchValue; // TIMER2 Channel0 reload value
+		CTIMER2->MSR[0] = matchConfig2.matchValue; // TIMER2 Channel0 reload value
 		NVIC_SetPriority(CTIMER2_IRQn,2);
 			CTIMER_StartTimer(CTIMER2);
 			break;
