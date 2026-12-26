@@ -44,6 +44,28 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "timers.h"
 #include <binary.h>
 
+/* Flash is memory-mapped: the AVR program-memory helpers Arduino libraries
+ * expect are plain reads. */
+#ifndef PROGMEM
+  #define PROGMEM
+#endif
+#ifndef pgm_read_byte
+  #define pgm_read_byte(addr) (*(const unsigned char *)(addr))
+#endif
+#ifndef pgm_read_word
+  #define pgm_read_word(addr) (*(const unsigned short *)(addr))
+#endif
+#ifndef pgm_read_dword
+  #define pgm_read_dword(addr) (*(const unsigned long *)(addr))
+#endif
+
+#ifndef interrupts
+  #define interrupts() __enable_irq()
+#endif
+#ifndef noInterrupts
+  #define noInterrupts() __disable_irq()
+#endif
+
 /* C++-only headers. Arduino.h has to stay includable from C - U8glib and other
  * libraries compile .c sources that include it. */
 #ifdef __cplusplus
